@@ -1,77 +1,88 @@
 #!/usr/bin/env python3
 """
-STAR Cineplex ticket watcher -> Telegram (and optionally Discord)
+STAR Cineplex ticket watcher -> Telegram  (multi-movie, menu-driven)
 
-WHAT I FOUND WHEN INSPECTING THE SITE (17 Dec 2026)
----------------------------------------------------
-* starcineplex.com is a Next.js front end. The showtimes are NOT in the HTML;
-  the browser loads them from a public JSON API at https://api.kichole.com
-  (no login or token needed for reading):
+HOW YOU USE IT (in your Telegram bot chat)
+------------------------------------------
+  /watch   pick a DATE -> a MOVIE -> one or more HALLS (branches) with buttons
+  /list    see your active watches
+  /remove  delete a watch
+  /help    show this help
 
-    GET /catalog/api/movies/<slug>          -> movie info, incl. "id"
-    GET /catalog/api/venues                 -> branches: id, slug, name.en
-    GET /catalog/api/halls                  -> halls:    id, venueId, name
-    GET /inventory/api/shows?movieId=<id>   -> every show of that movie:
-          id, venueId, hallId, date "YYYY-MM-DD", time "HH:MM" (24h),
-          format "2D"/"3D", status "Selling"/"Cancelled",
-          availableSeats, totalSeats, priceRange.minPaisa (৳ x 100)
+For every watch the bot alerts you when:
+  🆕 a show is added for that movie / date / branch  (tickets just opened)
+  🎟 a sold-out show gets seats back                  (cancellations, released holds)
+A watch for a specific date ends by itself after that date.
 
-* Branch slugs:  SKS Tower, Mohakhali   -> "sks-tower"
-                 Centrepoint, Uttara    -> "centrepoint-uttara"
-* Movie slug:    "avengers-doomsday"
+WHERE THE DATA COMES FROM
+-------------------------
+starcineplex.com loads everything from a public JSON API (no login needed):
+  GET /catalog/api/movies?listing=active&orgId=<org>  now showing + coming soon
+  GET /catalog/api/movies?orgId=<org>                 full catalogue (for search)
+  GET /catalog/api/movies/<slug>                      one movie (its "id")
+  GET /catalog/api/venues                             branches (id, slug, name)
+  GET /catalog/api/halls                              halls (id, name)
+  GET /inventory/api/shows?movieId=<id>               all shows of a movie:
+        venueId, hallId, date, time, format, status, availableSeats, priceRange
 
-  Branch and movie IDs are looked up from these slugs on every run, so if
-  the site changes an ID the script still works.
+WHERE YOUR WATCHES ARE STORED
+-----------------------------
+In a message the bot pins in your chat (📌). The PC copy and the cloud copy
+(GitHub Actions) both read it, so they always share the same list.
+Please don't pin other messages in the bot chat.
 
-WHAT IT ALERTS ON
------------------
-1. NEW SHOW   - a show appears at a watched branch that wasn't there before
-                (first tickets, new dates, extra shows).
-2. SEATS BACK - a show that was sold out (0 seats) has seats again
-                (cancellations / unpaid holds being released).
-3. BROKEN     - the API failed 3 runs in a row (site changed or is down).
-On the very first run it sends one summary of everything currently listed.
+TWO COPIES, NO DUPLICATES
+-------------------------
+The PC copy writes a timestamp into the bot's short description every few
+minutes. The cloud copy (WATCHER_MODE=cloud) sees it and stays quiet while the
+PC copy is alive; it still keeps its records up to date.
 
 USAGE
 -----
   python watcher.py --test                 # send a test message, then exit
-  python watcher.py                        # check once (used by GitHub Actions)
-  python watcher.py --loop --interval 120  # keep checking every 120 s (your PC)
+  python watcher.py                        # one check (used by GitHub Actions)
+  python watcher.py --loop --interval 120  # PC: keep running
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import html
 import json
 import logging
 import os
+import secrets
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
 
-# ───────────────────────── CONFIG (edit these) ─────────────────────────
-MOVIE_SLUG = "avengers-doomsday"            # from starcineplex.com/movies/<slug>
-BRANCH_SLUGS = ["sks-tower", "centrepoint-uttara"]   # from /branches/<slug>
-DEFAULT_INTERVAL = 120                      # seconds between checks in --loop
-MIN_INTERVAL = 90                           # never hammer the site faster than this
-ALERT_SEATS_BACK = True                     # alert when a sold-out show reopens
-SEAT_ALERT_COOLDOWN_MIN = 10                # per show, don't repeat within N min
+# ───────────────────────── CONFIG ─────────────────────────
+DEFAULT_INTERVAL = 120          # seconds between ticket checks on the PC
+MIN_INTERVAL = 90               # never check the site faster than this
+DATE_CHOICES_DAYS = 14          # how many days the date menu offers
+SEAT_ALERT_COOLDOWN_MIN = 10    # per show, don't repeat "seats back" within N min
 FAILS_BEFORE_WARNING = 3
-HEARTBEAT_EVERY_MIN = 10                    # PC copy marks "I'm alive" this often
-PC_ALIVE_WINDOW_MIN = 25                    # cloud copy stays quiet if mark is newer
-# ───────────────────────────────────────────────────────────────────────
+HEARTBEAT_EVERY_MIN = 10
+PC_ALIVE_WINDOW_MIN = 25
+# The watch you had before menus existed; added once if you have no watches yet.
+SEED_WATCH = {"slug": "avengers-doomsday", "title": "Avengers: Doomsday",
+              "date": None, "branches": ["sks-tower", "centrepoint-uttara"]}
+# ──────────────────────────────────────────────────────────
 
 API = "https://api.kichole.com"
+ORG = "0ab00001-0000-0000-0000-000000000001"     # STAR Cineplex's id on that API
 SITE = "https://starcineplex.com"
 TZ = ZoneInfo("Asia/Dhaka")
 HERE = Path(__file__).resolve().parent
 STATE_FILE = HERE / "state.json"
 LOG_FILE = HERE / "watcher.log"
+PIN_MARK = "📌 My ticket watches"
+DATA_TAG = "#data:"
 
 HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -84,7 +95,6 @@ HEADERS = {
 
 # ───────────────────────── setup ─────────────────────────
 def load_dotenv(path: Path = HERE / ".env") -> None:
-    """Tiny .env reader so you don't need an extra package."""
     if not path.exists():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -100,33 +110,42 @@ class DhakaFormatter(logging.Formatter):
 
 
 def setup_logging() -> logging.Logger:
-    log = logging.getLogger("watcher")
-    log.setLevel(logging.INFO)
+    lg = logging.getLogger("watcher")
+    lg.setLevel(logging.INFO)
     fmt = DhakaFormatter("%(asctime)s [%(levelname)s] %(message)s")
     handlers = [logging.FileHandler(LOG_FILE, encoding="utf-8")]
     if sys.stdout:  # no console when running hidden with pythonw
         handlers.append(logging.StreamHandler(sys.stdout))
     for h in handlers:
         h.setFormatter(fmt)
-        log.addHandler(h)
-    return log
+        lg.addHandler(h)
+    return lg
 
 
 log = setup_logging()
+MODE = os.environ.get("WATCHER_MODE", "pc").lower()
+QUIET = False   # cloud copy: True while the PC copy is alive
 
 
-# ───────────────────────── HTTP ─────────────────────────
+def today_date():
+    return datetime.now(TZ).date()
+
+
+def today_str() -> str:
+    return today_date().isoformat()
+
+
+# ───────────────────────── cinema API ─────────────────────────
 session = requests.Session()
 session.headers.update(HEADERS)
+_cache: dict = {}
 
 
 def get_json(path: str, params: dict | None = None, retries: int = 3):
-    """GET with timeout + retries + exponential backoff."""
-    url = API + path
     last = None
     for attempt in range(1, retries + 1):
         try:
-            r = session.get(url, params=params, timeout=20)
+            r = session.get(API + path, params=params, timeout=20)
             r.raise_for_status()
             return r.json()
         except (requests.RequestException, ValueError) as e:
@@ -137,7 +156,6 @@ def get_json(path: str, params: dict | None = None, retries: int = 3):
 
 
 def as_list(data):
-    """API may return a bare list or {items:[...]} / {data:[...]}."""
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
@@ -147,32 +165,117 @@ def as_list(data):
     raise ValueError(f"Unexpected API shape: {str(data)[:200]}")
 
 
-def name_of(obj) -> str:
-    n = obj.get("name", "")
-    if isinstance(n, dict):
-        return n.get("en") or next(iter(n.values()), "")
-    return str(n)
+def text_of(v) -> str:
+    if isinstance(v, dict):
+        return v.get("en") or next(iter(v.values()), "")
+    return str(v or "")
+
+
+def cached(key: str, ttl: int, fn):
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    val = fn()
+    _cache[key] = (time.time(), val)
+    return val
+
+
+def venues() -> dict:
+    """slug -> {"id", "name"}"""
+    return cached("venues", 3600, lambda: {
+        v["slug"]: {"id": v["id"], "name": text_of(v.get("name"))}
+        for v in as_list(get_json("/catalog/api/venues")) if v.get("slug")})
+
+
+def halls() -> dict:
+    return cached("halls", 3600, lambda: {
+        h["id"]: text_of(h.get("name")) for h in as_list(get_json("/catalog/api/halls"))})
+
+
+def movie_menu() -> list:
+    """Now showing + coming soon, as [(slug, title), ...]."""
+    return cached("menu", 600, lambda: [
+        (m["slug"], text_of(m.get("title"))) for m in
+        as_list(get_json("/catalog/api/movies", {"listing": "active", "orgId": ORG}))])
+
+
+def movie_catalogue() -> list:
+    return cached("catalogue", 1800, lambda: [
+        (m["slug"], text_of(m.get("title"))) for m in
+        as_list(get_json("/catalog/api/movies", {"orgId": ORG}))])
+
+
+def movie_id(slug: str, state: dict) -> str:
+    ids = state.setdefault("movie_ids", {})
+    if slug not in ids:
+        ids[slug] = get_json(f"/catalog/api/movies/{slug}")["id"]
+    return ids[slug]
+
+
+def selling_shows(slug: str, state: dict) -> list:
+    mid = movie_id(slug, state)
+    today = today_str()
+    shows = [s for s in as_list(get_json("/inventory/api/shows", {"movieId": mid}))
+             if s.get("status") == "Selling" and s.get("date", "") >= today]
+    shows.sort(key=lambda s: (s["date"], s["time"]))
+    return shows
+
+
+def matching(watch: dict, shows: list) -> list:
+    vids = {venues()[b]["id"] for b in watch["branches"] if b in venues()}
+    return [s for s in shows if s.get("venueId") in vids
+            and (watch.get("date") is None or s.get("date") == watch["date"])]
+
+
+# ───────────────────────── Telegram ─────────────────────────
+def tg(method: str, **params):
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    timeout = params.get("timeout", 0) + 20
+    r = requests.post(f"https://api.telegram.org/bot{token}/{method}", json=params, timeout=timeout)
+    data = r.json()
+    if not data.get("ok"):
+        log.warning("Telegram %s failed: %s", method, data.get("description"))
+    return data
+
+
+def chat_id() -> str:
+    return os.environ.get("TELEGRAM_CHAT_ID", "")
+
+
+def kb(rows):
+    return {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in rows]}
+
+
+def send(text: str, markup=None, force: bool = False):
+    """Send a message. In the cloud copy, alerts are held back while the PC copy runs."""
+    if QUIET and not force:
+        log.info("PC copy is on, so the cloud copy stays quiet (not sent).")
+        return None
+    p = {"chat_id": chat_id(), "text": text, "parse_mode": "HTML",
+         "disable_web_page_preview": True}
+    if markup:
+        p["reply_markup"] = markup
+    res = tg("sendMessage", **p)
+    return res.get("result")
+
+
+def edit(message_id: int, text: str, markup=None):
+    p = {"chat_id": chat_id(), "message_id": message_id, "text": text,
+         "parse_mode": "HTML", "disable_web_page_preview": True}
+    if markup:
+        p["reply_markup"] = markup
+    tg("editMessageText", **p)
 
 
 def ensure_chat_id() -> None:
-    """If TELEGRAM_CHAT_ID isn't set, find it from the last message sent to the bot
-    and save it into .env, so you only ever have to paste the token."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    chat = os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or "PASTE" in token.upper():
         log.error("Open .env in Notepad and paste your bot token after TELEGRAM_BOT_TOKEN=")
         sys.exit(1)
+    chat = chat_id()
     if chat and chat.lstrip("-").isdigit():
         return
-    try:
-        r = requests.get(f"https://api.telegram.org/bot{token}/getUpdates", timeout=20).json()
-    except requests.RequestException as e:
-        log.error("Couldn't reach Telegram: %s", e)
-        sys.exit(1)
-    if not r.get("ok"):
-        log.error("Telegram rejected the token (%s). Check TELEGRAM_BOT_TOKEN in .env.",
-                  r.get("description"))
-        sys.exit(1)
+    r = requests.get(f"https://api.telegram.org/bot{token}/getUpdates", timeout=20).json()
     ids = [u[k]["chat"]["id"] for u in r.get("result", [])
            for k in ("message", "my_chat_member") if k in u]
     if not ids:
@@ -189,257 +292,452 @@ def ensure_chat_id() -> None:
 
 
 # ───────────────────────── PC <-> cloud handover ─────────────────────────
-# Two copies can run: one on the PC and one on GitHub Actions ("cloud").
-# The PC copy writes a timestamp into the bot's short description every few
-# minutes. The cloud copy reads it, and if the PC copy was alive recently it
-# still tracks shows (so it stays up to date) but sends nothing.
-MODE = os.environ.get("WATCHER_MODE", "pc").lower()
-
-
-def _tg(method: str, **data):
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    r = requests.post(f"https://api.telegram.org/bot{token}/{method}", data=data, timeout=20)
-    return r.json()
-
-
 def pc_heartbeat(state: dict) -> None:
     if time.time() - state.get("last_heartbeat", 0) < HEARTBEAT_EVERY_MIN * 60:
         return
     now = int(time.time())
     stamp = datetime.now(TZ).strftime("%d %b %H:%M")
-    try:
-        res = _tg("setMyShortDescription",
-                  short_description=f"Ticket watcher running on PC · last check {stamp} [hb:{now}]")
-        if res.get("ok"):
-            state["last_heartbeat"] = now
-        else:
-            log.warning("Heartbeat not saved: %s", res.get("description"))
-    except requests.RequestException as e:
-        log.warning("Heartbeat failed: %s", e)
+    res = tg("setMyShortDescription",
+             short_description=f"Ticket watcher running on PC · last check {stamp} [hb:{now}]")
+    if res.get("ok"):
+        state["last_heartbeat"] = now
 
 
 def pc_is_alive() -> bool:
     try:
-        desc = _tg("getMyShortDescription").get("result", {}).get("short_description", "")
-    except requests.RequestException:
-        return False
-    if "[hb:" not in desc:
-        return False
-    try:
+        desc = tg("getMyShortDescription").get("result", {}).get("short_description", "")
         hb = int(desc.split("[hb:")[1].split("]")[0])
-    except ValueError:
+    except (requests.RequestException, IndexError, ValueError):
         return False
     return time.time() - hb < PC_ALIVE_WINDOW_MIN * 60
 
 
-# ───────────────────────── notifications ─────────────────────────
-QUIET = False  # set True in the cloud copy while the PC copy is alive
+# ───────────────────────── watch list (pinned message) ─────────────────────────
+def fmt_date(iso: str | None) -> str:
+    if not iso:
+        return "Any date"
+    return datetime.strptime(iso, "%Y-%m-%d").strftime("%a %d %b")
 
 
-def send(text_html: str) -> None:
-    """Send to Telegram (required) and Discord (optional)."""
-    if QUIET:
-        log.info("PC watcher is on, so the cloud copy stays quiet (not sent).")
-        return
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat = os.environ.get("TELEGRAM_CHAT_ID")
-    sent = False
-    if token and chat:
+def branch_names(slugs: list) -> str:
+    v = venues()
+    if set(slugs) >= set(v):
+        return "All branches"
+    return ", ".join(v.get(s, {"name": s})["name"] for s in slugs)
+
+
+def describe(w: dict) -> str:
+    return (f"🎬 <b>{html.escape(w['title'])}</b>\n"
+            f"     📅 {fmt_date(w.get('date'))} · 🏢 {html.escape(branch_names(w['branches']))}")
+
+
+def load_watches() -> tuple[list, int | None]:
+    """Returns (watches, pinned_message_id). Raises on Telegram errors."""
+    res = tg("getChat", chat_id=chat_id())
+    if not res.get("ok"):
+        raise RuntimeError(f"getChat failed: {res.get('description')}")
+    pin = res["result"].get("pinned_message") or {}
+    text = pin.get("text", "")
+    if not text.startswith(PIN_MARK) or DATA_TAG not in text:
+        return [], None
+    raw = text.split(DATA_TAG, 1)[1].strip()
+    try:
+        watches = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+    except (ValueError, json.JSONDecodeError):
+        log.error("Pinned watch list is unreadable; leaving it alone.")
+        return [], pin.get("message_id")
+    return watches, pin.get("message_id")
+
+
+def save_watches(watches: list, pinned_id: int | None) -> int | None:
+    body = "\n\n".join(f"{i}. {describe(w)}" for i, w in enumerate(watches, 1)) or "No watches yet. Send /watch."
+    data = base64.urlsafe_b64encode(json.dumps(watches, separators=(",", ":")).encode()).decode().rstrip("=")
+    text = (f"{PIN_MARK}\n\n{body}\n\n<i>Managed by the bot. Use /watch, /list, /remove.</i>\n"
+            f"<tg-spoiler>{DATA_TAG}{data}</tg-spoiler>")
+    if pinned_id:
+        res = tg("editMessageText", chat_id=chat_id(), message_id=pinned_id, text=text,
+                 parse_mode="HTML", disable_web_page_preview=True)
+        if res.get("ok") or "not modified" in str(res.get("description", "")):
+            return pinned_id
+    msg = send(text, force=True)
+    if msg:
+        tg("pinChatMessage", chat_id=chat_id(), message_id=msg["message_id"],
+           disable_notification=True)
+        return msg["message_id"]
+    return None
+
+
+# ───────────────────────── /watch wizard ─────────────────────────
+def date_keyboard():
+    start = today_date()
+    days = [start + timedelta(days=i) for i in range(DATE_CHOICES_DAYS)]
+    labels = [("Today" if i == 0 else "Tomorrow" if i == 1 else d.strftime("%a %d %b"),
+               "d:" + d.isoformat()) for i, d in enumerate(days)]
+    rows = [labels[i:i + 3] for i in range(0, len(labels), 3)]
+    rows.append([("📆 Any date", "d:any"), ("❌ Cancel", "x")])
+    return kb(rows)
+
+
+def movie_keyboard(options: list):
+    rows = [[(t[:40], f"m:{i}")] for i, (_, t) in enumerate(options)]
+    rows.append([("🔎 Search another movie", "s"), ("❌ Cancel", "x")])
+    return kb(rows)
+
+
+def branch_keyboard(chosen: list):
+    v = venues()
+    items = [(("✅ " if s in chosen else "▫️ ") + info["name"], f"b:{s}") for s, info in v.items()]
+    rows = [items[i:i + 2] for i in range(0, len(items), 2)]
+    rows.append([("🏙 All branches", "b:*"), ("💾 Save watch", "ok")])
+    rows.append([("❌ Cancel", "x")])
+    return kb(rows)
+
+
+def parse_date(text: str) -> str | None:
+    text = text.strip()
+    today = today_date()
+    year = today.year
+    for fmt in ("%Y-%m-%d", "%d %b", "%d %B", "%d/%m", "%d-%m", "%b %d", "%B %d"):
         try:
-            r = requests.post(
-                f"https://api.telegram.org/bot{token}/sendMessage",
-                data={"chat_id": chat, "text": text_html, "parse_mode": "HTML",
-                      "disable_web_page_preview": "true"},
-                timeout=20,
-            )
-            if r.ok:
-                sent = True
-            else:
-                log.error("Telegram error %s: %s", r.status_code, r.text[:300])
-        except requests.RequestException as e:
-            log.error("Telegram request failed: %s", e)
+            d = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        if "%Y" not in fmt:
+            d = d.replace(year=year)
+            if d.date() < today:
+                d = d.replace(year=year + 1)
+        return d.strftime("%Y-%m-%d")
+    return None
+
+
+def start_wizard(state: dict) -> None:
+    msg = send("📅 <b>Step 1 of 3 — which date do you want tickets for?</b>\n"
+               "Tap a day, or type a date like <code>25 Dec</code>.", date_keyboard(), force=True)
+    state["wizard"] = {"step": "date", "msg": msg and msg["message_id"]}
+
+
+def show_movie_step(state: dict, options: list, note: str = "") -> None:
+    wz = state["wizard"]
+    wz.update(step="movie", options=options)
+    edit(wz["msg"], f"🎬 <b>Step 2 of 3 — which movie?</b>\n📅 {fmt_date(wz.get('date'))}\n{note}",
+         movie_keyboard(options))
+
+
+def show_branch_step(state: dict) -> None:
+    wz = state["wizard"]
+    wz["step"] = "branch"
+    wz.setdefault("branches", [])
+    edit(wz["msg"], f"🏢 <b>Step 3 of 3 — which hall(s)?</b>\n🎬 {html.escape(wz['title'])}\n"
+                    f"📅 {fmt_date(wz.get('date'))}\nTap one or more, then <b>Save watch</b>.",
+         branch_keyboard(wz["branches"]))
+
+
+def finish_wizard(state: dict) -> None:
+    wz = state.pop("wizard")
+    watch = {"id": secrets.token_hex(3), "slug": wz["slug"], "title": wz["title"],
+             "date": wz.get("date"), "branches": wz["branches"]}
+    watches, pid = load_watches()
+    watches.append(watch)
+    state["pinned_id"] = save_watches(watches, pid)
+    # Show what is already on sale, and remember it so only changes alert later.
+    try:
+        found = matching(watch, selling_shows(watch["slug"], state))
+    except Exception as e:  # noqa: BLE001
+        log.warning("Couldn't load shows for the new watch: %s", e)
+        found = []
+    record_baseline(state, watch, found)
+    lines = [f"✅ <b>Watch saved</b>\n{describe(watch)}\n"]
+    if found:
+        lines.append("<b>Already listed right now:</b>")
+        lines += [fmt_show(s) for s in found[:25]]
+        lines.append("\nI'll tell you about new shows and any seats that come back.")
     else:
-        log.error("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set.")
+        lines.append("No shows listed for this yet. I'll message you the moment tickets open.")
+    lines.append(f"\n🔗 {SITE}/movies/{watch['slug']}")
+    edit(wz["msg"], "\n".join(lines))
 
-    hook = os.environ.get("DISCORD_WEBHOOK_URL")
-    if hook:
-        plain = (text_html.replace("<b>", "**").replace("</b>", "**")
-                 .replace("<i>", "_").replace("</i>", "_"))
-        plain = html.unescape(plain)
+
+def handle_text(state: dict, text: str) -> None:
+    cmd = text.strip().split()[0].lower().split("@")[0] if text.strip() else ""
+    if cmd in ("/start", "/help"):
+        send(HELP_TEXT, force=True)
+    elif cmd == "/watch":
+        start_wizard(state)
+    elif cmd == "/list":
+        watches, _ = load_watches()
+        if not watches:
+            send("You have no watches. Send /watch to add one.", force=True)
+        else:
+            send("<b>Your watches</b>\n\n" + "\n\n".join(
+                f"{i}. {describe(w)}" for i, w in enumerate(watches, 1)), force=True)
+    elif cmd == "/remove":
+        watches, _ = load_watches()
+        if not watches:
+            send("You have no watches to remove.", force=True)
+        else:
+            rows = [[(f"🗑 {i}. {w['title'][:24]} · {fmt_date(w.get('date'))}", f"r:{w['id']}")]
+                    for i, w in enumerate(watches, 1)]
+            rows.append([("❌ Cancel", "x")])
+            send("Which watch should I remove?", kb(rows), force=True)
+    elif state.get("wizard", {}).get("step") == "date":
+        d = parse_date(text)
+        if not d:
+            send("I couldn't read that date. Try <code>25 Dec</code> or <code>2026-12-25</code>.", force=True)
+            return
+        state["wizard"]["date"] = d
+        show_movie_step(state, movie_menu())
+    elif state.get("wizard", {}).get("step") == "search":
+        q = text.strip().lower()
+        hits = [m for m in movie_catalogue() if q in m[1].lower() or q in m[0]][:10]
+        show_movie_step(state, hits or movie_menu(),
+                        "" if hits else f"\nNo movie matched “{html.escape(text)}”. Pick one or search again.")
+    else:
+        send("Send /watch to add a watch, /list to see them, or /remove to delete one.", force=True)
+
+
+def handle_button(state: dict, data: str, message_id: int) -> None:
+    wz = state.get("wizard")
+    if data == "x":
+        state.pop("wizard", None)
+        edit(message_id, "Cancelled.")
+        return
+    if data.startswith("r:"):
+        watches, pid = load_watches()
+        keep = [w for w in watches if w["id"] != data[2:]]
+        gone = [w for w in watches if w["id"] == data[2:]]
+        state["pinned_id"] = save_watches(keep, pid)
+        state.get("watch_state", {}).pop(data[2:], None)
+        edit(message_id, f"🗑 Removed:\n{describe(gone[0])}" if gone else "That watch was already gone.")
+        return
+    if not wz or wz.get("msg") != message_id:
+        edit(message_id, "This menu has expired. Send /watch to start again.")
+        return
+    if data.startswith("d:"):
+        wz["date"] = None if data == "d:any" else data[2:]
+        show_movie_step(state, movie_menu())
+    elif data == "s":
+        wz["step"] = "search"
+        edit(message_id, "🔎 Type part of the movie's name (e.g. <code>manusher</code>).")
+    elif data.startswith("m:"):
+        slug, title = wz["options"][int(data[2:])]
+        wz.update(slug=slug, title=title)
+        show_branch_step(state)
+    elif data.startswith("b:"):
+        b = data[2:]
+        if b == "*":
+            wz["branches"] = list(venues())
+        elif b in wz["branches"]:
+            wz["branches"].remove(b)
+        else:
+            wz["branches"].append(b)
+        show_branch_step(state)
+    elif data == "ok":
+        if not wz.get("branches"):
+            tg("answerCallbackQuery", callback_query_id=state.get("_cbq"),
+               text="Pick at least one hall first.", show_alert=True)
+            return
+        finish_wizard(state)
+
+
+HELP_TEXT = ("🎬 <b>STAR Cineplex ticket watcher</b>\n\n"
+             "/watch — pick a date, a movie and hall(s) to watch\n"
+             "/list — your active watches\n"
+             "/remove — delete a watch\n\n"
+             "I message you when new shows open or sold-out shows get seats back.")
+
+
+def process_updates(state: dict, wait_seconds: int = 0) -> None:
+    """Handle your taps and commands. Only messages from your own chat are obeyed."""
+    res = tg("getUpdates", offset=state.get("update_offset", 0), timeout=wait_seconds,
+             allowed_updates=["message", "callback_query"])
+    for u in res.get("result", []):
+        state["update_offset"] = u["update_id"] + 1
         try:
-            requests.post(hook, json={"content": plain[:1900]}, timeout=20)
-            sent = True
-        except requests.RequestException as e:
-            log.error("Discord webhook failed: %s", e)
+            if "message" in u:
+                m = u["message"]
+                if str(m["chat"]["id"]) == chat_id() and "text" in m:
+                    handle_text(state, m["text"])
+            elif "callback_query" in u:
+                q = u["callback_query"]
+                if str(q["message"]["chat"]["id"]) == chat_id():
+                    state["_cbq"] = q["id"]
+                    handle_button(state, q.get("data", ""), q["message"]["message_id"])
+                tg("answerCallbackQuery", callback_query_id=q["id"])
+        except Exception as e:  # noqa: BLE001 - one bad tap must not stop the bot
+            log.exception("Couldn't handle an update: %s", e)
+            send("Sorry, something went wrong with that. Try /watch again.", force=True)
+        save_state(state)
 
-    if not sent:
-        log.error("Notification NOT delivered:\n%s", text_html)
 
-
-# ───────────────────────── formatting ─────────────────────────
+# ───────────────────────── alerts ─────────────────────────
 def fmt_time(hhmm: str) -> str:
     return datetime.strptime(hhmm, "%H:%M").strftime("%I:%M %p").lstrip("0")
 
 
-def fmt_date(iso: str) -> str:
-    return datetime.strptime(iso, "%Y-%m-%d").strftime("%a %d %b")
-
-
-def fmt_show(s: dict, hall: str) -> str:
-    price = s.get("priceRange", {}).get("minPaisa")
+def fmt_show(s: dict) -> str:
+    hall = halls().get(s.get("hallId"), "Hall")
+    vname = next((v["name"] for v in venues().values() if v["id"] == s.get("venueId")), "")
+    price = (s.get("priceRange") or {}).get("minPaisa")
     price_txt = f" · from ৳{price // 100:,}" if price else ""
     seats = s.get("availableSeats", 0)
     seats_txt = "SOLD OUT" if seats <= 0 else f"{seats} seat{'s' if seats != 1 else ''} left"
+    short = vname.split(",")[0]
     return (f"{fmt_date(s['date'])} · {fmt_time(s['time'])} · {s.get('format', '')} · "
-            f"{html.escape(hall)}{price_txt} · <b>{seats_txt}</b>")
+            f"{html.escape(short)} {html.escape(hall)}{price_txt} · <b>{seats_txt}</b>")
+
+
+def record_baseline(state: dict, watch: dict, shows: list) -> None:
+    state.setdefault("watch_state", {})[watch["id"]] = {
+        "shows": {s["id"]: {"seats": s.get("availableSeats", 0), "last_seat_alert": 0} for s in shows}}
+
+
+def check_watches(state: dict, watches: list) -> list:
+    """Check every watch; returns the watches that are still active."""
+    today = today_str()
+    active = []
+    by_movie: dict[str, list] = {}
+    for w in watches:
+        if w.get("date") and w["date"] < today:
+            send(f"⌛ Watch ended (date passed):\n{describe(w)}")
+            state.get("watch_state", {}).pop(w["id"], None)
+            continue
+        active.append(w)
+        by_movie.setdefault(w["slug"], []).append(w)
+
+    now = time.time()
+    for slug, ws in by_movie.items():
+        shows = selling_shows(slug, state)
+        for w in ws:
+            found = matching(w, shows)
+            ws_state = state.setdefault("watch_state", {}).get(w["id"])
+            if ws_state is None:          # first time this copy sees the watch
+                record_baseline(state, w, found)
+                continue
+            known = ws_state["shows"]
+            lines = []
+            for s in found:
+                seats = s.get("availableSeats", 0)
+                prev = known.get(s["id"])
+                if prev is None:
+                    lines.append("🆕 " + fmt_show(s))
+                    known[s["id"]] = {"seats": seats, "last_seat_alert": now if seats > 0 else 0}
+                    continue
+                if (prev["seats"] <= 0 < seats
+                        and now - prev.get("last_seat_alert", 0) > SEAT_ALERT_COOLDOWN_MIN * 60):
+                    lines.append("🎟 Seats back: " + fmt_show(s))
+                    prev["last_seat_alert"] = now
+                prev["seats"] = seats
+            live = {s["id"] for s in found}
+            for sid in list(known):
+                if sid not in live:
+                    del known[sid]
+            if lines:
+                send(f"🎬 <b>{html.escape(w['title'])}</b> — tickets update\n"
+                     f"📅 {fmt_date(w.get('date'))} · 🏢 {html.escape(branch_names(w['branches']))}\n\n"
+                     + "\n".join(lines[:40]) + f"\n\n🔗 Book now: {SITE}/movies/{slug}")
+                log.info("Alert sent for %s (%d lines).", w["title"], len(lines))
+    return active
 
 
 # ───────────────────────── state ─────────────────────────
 def load_state() -> dict:
     if STATE_FILE.exists():
         try:
-            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            s = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            if s.get("version") == 2:
+                return s
+            # older single-movie version: keep only what still applies
+            return {"version": 2, "last_heartbeat": s.get("last_heartbeat", 0)}
         except json.JSONDecodeError:
             log.warning("state.json was corrupt; starting fresh.")
-    return {"shows": {}, "fail_count": 0, "warned_broken": False, "bootstrapped": False}
+    return {"version": 2}
 
 
 def save_state(state: dict) -> None:
+    clean = {k: v for k, v in state.items() if not k.startswith("_")}
     tmp = STATE_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(STATE_FILE)
 
 
-# ───────────────────────── core check ─────────────────────────
-def fetch_current() -> tuple[str, dict, dict, list]:
-    movie = get_json(f"/catalog/api/movies/{MOVIE_SLUG}")
-    movie_id, title = movie["id"], movie.get("title") or MOVIE_SLUG
-    if isinstance(title, dict):
-        title = title.get("en") or next(iter(title.values()))
-
-    venues = as_list(get_json("/catalog/api/venues"))
-    by_slug = {v.get("slug"): v for v in venues}
-    missing = [s for s in BRANCH_SLUGS if s not in by_slug]
-    if missing:
-        raise RuntimeError(f"Branch slug(s) not found: {missing}. Available: {list(by_slug)}")
-    targets = {by_slug[s]["id"]: name_of(by_slug[s]) for s in BRANCH_SLUGS}
-
-    halls = {h["id"]: name_of(h) for h in as_list(get_json("/catalog/api/halls"))}
-
-    today = datetime.now(TZ).strftime("%Y-%m-%d")
-    shows = [
-        s for s in as_list(get_json("/inventory/api/shows", {"movieId": movie_id}))
-        if s.get("venueId") in targets
-        and s.get("status") == "Selling"
-        and s.get("date", "") >= today
-    ]
-    shows.sort(key=lambda s: (s["date"], s["time"]))
-    return title, targets, halls, shows
-
-
-def check_once(state: dict) -> None:
+def one_check(state: dict) -> None:
     try:
-        title, targets, halls, shows = fetch_current()
-    except Exception as e:  # noqa: BLE001 - we want to catch anything here
+        watches, pid = load_watches()
+        if not watches and not state.get("seeded"):
+            state["seeded"] = True
+            if MODE != "cloud":
+                seed = dict(SEED_WATCH, id=secrets.token_hex(3))
+                watches = [seed]
+                pid = state["pinned_id"] = save_watches(watches, pid)
+                send("👋 <b>New: watch any movie, any date, any hall.</b>\n"
+                     "I kept your current watch (below). Send /watch to add more, "
+                     "/remove to delete one.\n\n" + describe(seed), force=True)
+        active = check_watches(state, watches)
+        if len(active) != len(watches):
+            state["pinned_id"] = save_watches(active, pid)
+    except Exception as e:  # noqa: BLE001
         state["fail_count"] = state.get("fail_count", 0) + 1
         log.error("Check failed (%d in a row): %s", state["fail_count"], e)
-        if (state["fail_count"] >= FAILS_BEFORE_WARNING and not state.get("warned_broken")
-                and not QUIET):
+        if state["fail_count"] >= FAILS_BEFORE_WARNING and not state.get("warned_broken"):
             send("⚠️ <b>Ticket watcher may be broken</b>\n"
                  f"{FAILS_BEFORE_WARNING} checks in a row failed.\n"
                  f"<code>{html.escape(str(e))[:300]}</code>")
-            state["warned_broken"] = True
+            state["warned_broken"] = not QUIET
         return
-
     if state.get("warned_broken"):
         send("✅ Ticket watcher is working again.")
     state["fail_count"], state["warned_broken"] = 0, False
-
-    now = time.time()
-    known = state.setdefault("shows", {})
-    link = f"{SITE}/movies/{MOVIE_SLUG}"
-
-    # First run: one summary, no flood of "new show" alerts.
-    if not state.get("bootstrapped"):
-        lines = [f"🎬 <b>{html.escape(title)}</b> — watcher started"]
-        for vid, vname in targets.items():
-            vs = [s for s in shows if s["venueId"] == vid]
-            lines.append(f"\n📍 <b>{html.escape(vname)}</b>")
-            lines += [fmt_show(s, halls.get(s["hallId"], "Hall")) for s in vs] or ["No shows listed yet."]
-        lines.append(f"\n🔗 {link}")
-        send("\n".join(lines))
-        for s in shows:
-            known[s["id"]] = {"seats": s.get("availableSeats", 0), "last_seat_alert": 0}
-        state["bootstrapped"] = True
-        log.info("Bootstrapped with %d shows.", len(shows))
-        return
-
-    events: dict[str, list[str]] = {}  # venueId -> lines
-    for s in shows:
-        hall = halls.get(s["hallId"], "Hall")
-        seats = s.get("availableSeats", 0)
-        prev = known.get(s["id"])
-        if prev is None:
-            events.setdefault(s["venueId"], []).append("🆕 " + fmt_show(s, hall))
-            known[s["id"]] = {"seats": seats, "last_seat_alert": now if seats > 0 else 0}
-            continue
-        if (ALERT_SEATS_BACK and prev["seats"] <= 0 < seats
-                and now - prev.get("last_seat_alert", 0) > SEAT_ALERT_COOLDOWN_MIN * 60):
-            events.setdefault(s["venueId"], []).append("🎟 Seats back: " + fmt_show(s, hall))
-            prev["last_seat_alert"] = now
-        prev["seats"] = seats
-
-    # Forget shows that are gone (past or cancelled) so state stays small.
-    live_ids = {s["id"] for s in shows}
-    for sid in list(known):
-        if sid not in live_ids:
-            del known[sid]
-
-    for vid, lines in events.items():
-        msg = (f"🎬 <b>{html.escape(title)}</b> — tickets update\n"
-               f"📍 <b>{html.escape(targets[vid])}</b>\n\n" + "\n".join(lines) +
-               f"\n\n🔗 Book now: {link}")
-        send(msg)
-        log.info("Alert sent for %s (%d lines).", targets[vid], len(lines))
-
-    if not events:
-        open_now = sum(1 for s in shows if s.get("availableSeats", 0) > 0)
-        log.info("No changes. %d shows tracked, %d with seats.", len(shows), open_now)
+    log.info("Checked %d watch(es).", len(watches))
 
 
 # ───────────────────────── main ─────────────────────────
 def main() -> None:
+    global QUIET
     load_dotenv()
     ap = argparse.ArgumentParser(description="STAR Cineplex ticket watcher")
-    ap.add_argument("--test", action="store_true", help="send a test notification and exit")
-    ap.add_argument("--loop", action="store_true", help="keep running")
-    ap.add_argument("--interval", type=int, default=DEFAULT_INTERVAL, help="seconds between checks")
-    ap.add_argument("--reset", action="store_true", help="forget saved state (resend summary)")
+    ap.add_argument("--test", action="store_true", help="send a test message and exit")
+    ap.add_argument("--loop", action="store_true", help="keep running (PC)")
+    ap.add_argument("--interval", type=int, default=DEFAULT_INTERVAL)
     args = ap.parse_args()
     ensure_chat_id()
 
     if args.test:
-        send("✅ Test from your STAR Cineplex ticket watcher. Notifications work!")
+        send("✅ Test from your STAR Cineplex ticket watcher. Notifications work!", force=True)
         log.info("Test message sent (check Telegram).")
         return
 
-    if args.reset and STATE_FILE.exists():
-        STATE_FILE.unlink()
+    state = load_state()
+    tg("setMyCommands", commands=[
+        {"command": "watch", "description": "Watch a movie: date → movie → hall"},
+        {"command": "list", "description": "Show my watches"},
+        {"command": "remove", "description": "Delete a watch"},
+        {"command": "help", "description": "How this bot works"}])
+
+    if MODE == "cloud":
+        QUIET = pc_is_alive()
+        log.info("Cloud run. PC copy alive: %s", QUIET)
+        if not QUIET:
+            process_updates(state)       # answer your taps while the PC is off
+        one_check(state)
+        save_state(state)
+        return
 
     interval = max(args.interval, MIN_INTERVAL)
-    global QUIET
     while True:
-        state = load_state()
-        if MODE == "cloud":
-            QUIET = pc_is_alive()
-            log.info("Cloud run. PC watcher alive: %s", QUIET)
-        else:
-            pc_heartbeat(state)
-        check_once(state)
+        pc_heartbeat(state)
+        one_check(state)
         save_state(state)
         if not args.loop:
+            process_updates(state)
+            save_state(state)
             break
-        time.sleep(interval)
+        next_check = time.time() + interval
+        while time.time() < next_check:  # listen for your taps between checks
+            try:
+                process_updates(state, wait_seconds=min(25, max(1, int(next_check - time.time()))))
+            except requests.RequestException as e:
+                log.warning("Telegram unreachable: %s", e)
+                time.sleep(10)
 
 
 if __name__ == "__main__":
