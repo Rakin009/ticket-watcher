@@ -1,207 +1,222 @@
 {
-  "shows": {
-    "8642faaa-a15e-4ee7-af97-3b61c4b53b5d": {
-      "seats": 0,
-      "last_seat_alert": 0
+  "version": 2,
+  "last_heartbeat": 0,
+  "movie_ids": {
+    "avengers-doomsday": "644a3bb9-0dca-4b45-87b4-f86c90936dc5"
+  },
+  "watch_state": {
+    "50c9b7": {
+      "shows": {
+        "8642faaa-a15e-4ee7-af97-3b61c4b53b5d": {
+          "seats": 0,
+          "last_seat_alert": 0
+        },
+        "192d27cb-1a5f-43c1-8ae8-22b22ec7af95": {
+          "seats": 0,
+          "last_seat_alert": 0
+        },
+        "56e63e0f-a7ba-4b02-a87a-816790a6ef69": {
+          "seats": 4,
+          "last_seat_alert": 0
+        },
+        "24b830ce-eb40-4aab-be99-a82bdc48fabb": {
+          "seats": 7,
+          "last_seat_alert": 0
+        },
+        "e6904e76-2294-42e6-8dc9-901c78f5dbeb": {
+          "seats": 0,
+          "last_seat_alert": 0
+        },
+        "8c78d3ab-747d-487b-b59f-d593b821de4a": {
+          "seats": 1,
+          "last_seat_alert": 0
+        },
+        "bd59528b-d4b2-471f-a1f3-f289fd648c8d": {
+          "seats": 15,
+          "last_seat_alert": 0
+        },
+        "b328878a-b3e9-40a3-a25b-c610b9b41933": {
+          "seats": 4,
+          "last_seat_alert": 0
+        },
+        "f89a6152-6dd2-41f2-a82b-bde1604287a5": {
+          "seats": 27,
+          "last_seat_alert": 0
+        },
+        "79eadd88-7a9d-4768-bbe7-81699dcfc9db": {
+          "seats": 17,
+          "last_seat_alert": 0
+        },
+        "ac254648-7938-43f0-9423-eff29693b982": {
+          "seats": 6,
+          "last_seat_alert": 0
+        },
+        "9301455f-8d79-4c0f-80ac-cf3029fb1908": {
+          "seats": 50,
+          "last_seat_alert": 0
+        },
+        "e84b8cf6-b483-4992-a437-c1c1f6cfa9f8": {
+          "seats": 10,
+          "last_seat_alert": 0
+        },
+        "17204cef-62c6-43a3-9a88-f400d77c39d0": {
+          "seats": 4,
+          "last_seat_alert": 0
+        },
+        "8f61f170-9261-4040-a7a4-0904cac8c44c": {
+          "seats": 16,
+          "last_seat_alert": 0
+        },
+        "585e78c5-6fdf-4e8d-a104-dc1156187b7e": {
+          "seats": 9,
+          "last_seat_alert": 0
+        },
+        "bfdacbb5-bba8-4053-915f-90a7d18fb631": {
+          "seats": 33,
+          "last_seat_alert": 0
+        },
+        "23a649ed-1f23-4174-a3c8-483450484687": {
+          "seats": 0,
+          "last_seat_alert": 0
+        },
+        "2d4202c1-e433-415e-a76b-41f7c8556274": {
+          "seats": 0,
+          "last_seat_alert": 0
+        },
+        "68dcc8e2-a8b6-4208-a4e1-07c239931e2f": {
+          "seats": 33,
+          "last_seat_alert": 0
+        },
+        "9ffdec63-83aa-45ab-92ae-a010ce452925": {
+          "seats": 8,
+          "last_seat_alert": 0
+        },
+        "7a9636f5-35e6-409b-ac5d-fda97b9f8fa9": {
+          "seats": 19,
+          "last_seat_alert": 0
+        },
+        "cf01e182-9509-4ffa-8c06-6e183c4903d4": {
+          "seats": 172,
+          "last_seat_alert": 0
+        },
+        "92edb425-fce1-4f86-920d-8cfb284dab4e": {
+          "seats": 6,
+          "last_seat_alert": 0
+        },
+        "a3154af4-ec2e-4e8e-b6c2-dc1ca1c5e761": {
+          "seats": 3,
+          "last_seat_alert": 0
+        },
+        "ed26fe18-160e-4a59-aeaf-3771ffd098e4": {
+          "seats": 1,
+          "last_seat_alert": 0
+        },
+        "b5f8ea99-d6a8-4597-9fa5-cf3a915e0586": {
+          "seats": 84,
+          "last_seat_alert": 0
+        },
+        "7d6f8cc3-05ac-41b3-a4fc-5c899f3964c8": {
+          "seats": 0,
+          "last_seat_alert": 0
+        },
+        "971aed3c-3794-4005-9439-000924ae7a5d": {
+          "seats": 4,
+          "last_seat_alert": 0
+        },
+        "36f1577d-8abe-468d-9069-f3f1434c7c72": {
+          "seats": 0,
+          "last_seat_alert": 0
+        },
+        "a45b7bd1-0d7d-461b-b2bd-97442b877b90": {
+          "seats": 20,
+          "last_seat_alert": 0
+        },
+        "d0da807c-79ec-4ba5-b908-6d9c91910db6": {
+          "seats": 85,
+          "last_seat_alert": 0
+        },
+        "08d21e74-0bdb-48d1-8cb0-fac582601c69": {
+          "seats": 29,
+          "last_seat_alert": 0
+        },
+        "17ca1ee8-6e17-41ca-b864-7b8b904c6547": {
+          "seats": 2,
+          "last_seat_alert": 0
+        },
+        "8000b1e9-c40d-4f4e-bd84-84092a47dfcf": {
+          "seats": 2,
+          "last_seat_alert": 0
+        },
+        "d0b8163b-23b0-4181-9cda-7a95a8dfdfd3": {
+          "seats": 0,
+          "last_seat_alert": 0
+        },
+        "1868711c-de7e-4c20-a66b-996588146e54": {
+          "seats": 20,
+          "last_seat_alert": 0
+        },
+        "f90ddc8b-bc1c-4a1b-b4df-a88ac57d065f": {
+          "seats": 58,
+          "last_seat_alert": 0
+        },
+        "fd7f47d1-f9e1-4a63-b4ae-a861d14c5a43": {
+          "seats": 96,
+          "last_seat_alert": 0
+        },
+        "888e1f06-2c1c-4d19-8ae3-bfdb1a28729d": {
+          "seats": 58,
+          "last_seat_alert": 0
+        },
+        "e8d0a142-9c29-4eac-b5d1-335ade482252": {
+          "seats": 3,
+          "last_seat_alert": 0
+        },
+        "97ee38bf-f620-4c40-8f3f-58fe0181d0b6": {
+          "seats": 58,
+          "last_seat_alert": 0
+        },
+        "f29ca83d-cf50-4bc2-bf07-e86e682bd8ce": {
+          "seats": 8,
+          "last_seat_alert": 0
+        },
+        "5a0e8d7c-6a30-4538-a910-18f57484398a": {
+          "seats": 16,
+          "last_seat_alert": 0
+        },
+        "921ae569-edb8-40c8-81c4-6e8e50d16361": {
+          "seats": 122,
+          "last_seat_alert": 0
+        },
+        "51b89520-48f9-4c87-a76b-6328a9eaa686": {
+          "seats": 1,
+          "last_seat_alert": 0
+        },
+        "ad78654a-621d-4265-94a0-580f8d977155": {
+          "seats": 2,
+          "last_seat_alert": 0
+        },
+        "f06011f7-e5e6-4747-aeea-18b6768e3769": {
+          "seats": 39,
+          "last_seat_alert": 0
+        },
+        "0c283bdf-f616-4e49-a977-753566d8f950": {
+          "seats": 1,
+          "last_seat_alert": 0
+        },
+        "d2d59c19-6be5-470c-ad7a-1e69d76f362f": {
+          "seats": 97,
+          "last_seat_alert": 0
+        },
+        "3f9d9924-7729-49d6-af83-cf9dfb0dbb21": {
+          "seats": 25,
+          "last_seat_alert": 0
+        }
+      }
     },
-    "192d27cb-1a5f-43c1-8ae8-22b22ec7af95": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "56e63e0f-a7ba-4b02-a87a-816790a6ef69": {
-      "seats": 4,
-      "last_seat_alert": 0
-    },
-    "24b830ce-eb40-4aab-be99-a82bdc48fabb": {
-      "seats": 7,
-      "last_seat_alert": 0
-    },
-    "e6904e76-2294-42e6-8dc9-901c78f5dbeb": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "8c78d3ab-747d-487b-b59f-d593b821de4a": {
-      "seats": 1,
-      "last_seat_alert": 0
-    },
-    "bd59528b-d4b2-471f-a1f3-f289fd648c8d": {
-      "seats": 15,
-      "last_seat_alert": 0
-    },
-    "b328878a-b3e9-40a3-a25b-c610b9b41933": {
-      "seats": 4,
-      "last_seat_alert": 0
-    },
-    "f89a6152-6dd2-41f2-a82b-bde1604287a5": {
-      "seats": 27,
-      "last_seat_alert": 0
-    },
-    "79eadd88-7a9d-4768-bbe7-81699dcfc9db": {
-      "seats": 17,
-      "last_seat_alert": 0
-    },
-    "ac254648-7938-43f0-9423-eff29693b982": {
-      "seats": 6,
-      "last_seat_alert": 0
-    },
-    "9301455f-8d79-4c0f-80ac-cf3029fb1908": {
-      "seats": 50,
-      "last_seat_alert": 0
-    },
-    "e84b8cf6-b483-4992-a437-c1c1f6cfa9f8": {
-      "seats": 10,
-      "last_seat_alert": 0
-    },
-    "17204cef-62c6-43a3-9a88-f400d77c39d0": {
-      "seats": 5,
-      "last_seat_alert": 0
-    },
-    "585e78c5-6fdf-4e8d-a104-dc1156187b7e": {
-      "seats": 11,
-      "last_seat_alert": 0
-    },
-    "bfdacbb5-bba8-4053-915f-90a7d18fb631": {
-      "seats": 34,
-      "last_seat_alert": 0
-    },
-    "23a649ed-1f23-4174-a3c8-483450484687": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "2c327e19-cffd-46c4-bf08-f8daede2b885": {
-      "seats": 23,
-      "last_seat_alert": 0
-    },
-    "2d4202c1-e433-415e-a76b-41f7c8556274": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "9ffdec63-83aa-45ab-92ae-a010ce452925": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "7a9636f5-35e6-409b-ac5d-fda97b9f8fa9": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "cf01e182-9509-4ffa-8c06-6e183c4903d4": {
-      "seats": 201,
-      "last_seat_alert": 0
-    },
-    "92edb425-fce1-4f86-920d-8cfb284dab4e": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "a3154af4-ec2e-4e8e-b6c2-dc1ca1c5e761": {
-      "seats": 2,
-      "last_seat_alert": 0
-    },
-    "ed26fe18-160e-4a59-aeaf-3771ffd098e4": {
-      "seats": 22,
-      "last_seat_alert": 0
-    },
-    "b5f8ea99-d6a8-4597-9fa5-cf3a915e0586": {
-      "seats": 105,
-      "last_seat_alert": 0
-    },
-    "7d6f8cc3-05ac-41b3-a4fc-5c899f3964c8": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "971aed3c-3794-4005-9439-000924ae7a5d": {
-      "seats": 4,
-      "last_seat_alert": 0
-    },
-    "36f1577d-8abe-468d-9069-f3f1434c7c72": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "a45b7bd1-0d7d-461b-b2bd-97442b877b90": {
-      "seats": 35,
-      "last_seat_alert": 0
-    },
-    "d0da807c-79ec-4ba5-b908-6d9c91910db6": {
-      "seats": 107,
-      "last_seat_alert": 0
-    },
-    "08d21e74-0bdb-48d1-8cb0-fac582601c69": {
-      "seats": 33,
-      "last_seat_alert": 0
-    },
-    "17ca1ee8-6e17-41ca-b864-7b8b904c6547": {
-      "seats": 2,
-      "last_seat_alert": 0
-    },
-    "8000b1e9-c40d-4f4e-bd84-84092a47dfcf": {
-      "seats": 3,
-      "last_seat_alert": 0
-    },
-    "d0b8163b-23b0-4181-9cda-7a95a8dfdfd3": {
-      "seats": 0,
-      "last_seat_alert": 0
-    },
-    "1868711c-de7e-4c20-a66b-996588146e54": {
-      "seats": 22,
-      "last_seat_alert": 0
-    },
-    "f90ddc8b-bc1c-4a1b-b4df-a88ac57d065f": {
-      "seats": 75,
-      "last_seat_alert": 0
-    },
-    "fd7f47d1-f9e1-4a63-b4ae-a861d14c5a43": {
-      "seats": 107,
-      "last_seat_alert": 0
-    },
-    "888e1f06-2c1c-4d19-8ae3-bfdb1a28729d": {
-      "seats": 70,
-      "last_seat_alert": 0
-    },
-    "e8d0a142-9c29-4eac-b5d1-335ade482252": {
-      "seats": 3,
-      "last_seat_alert": 0
-    },
-    "97ee38bf-f620-4c40-8f3f-58fe0181d0b6": {
-      "seats": 86,
-      "last_seat_alert": 0
-    },
-    "f29ca83d-cf50-4bc2-bf07-e86e682bd8ce": {
-      "seats": 9,
-      "last_seat_alert": 0
-    },
-    "5a0e8d7c-6a30-4538-a910-18f57484398a": {
-      "seats": 30,
-      "last_seat_alert": 0
-    },
-    "921ae569-edb8-40c8-81c4-6e8e50d16361": {
-      "seats": 159,
-      "last_seat_alert": 0
-    },
-    "51b89520-48f9-4c87-a76b-6328a9eaa686": {
-      "seats": 1,
-      "last_seat_alert": 0
-    },
-    "ad78654a-621d-4265-94a0-580f8d977155": {
-      "seats": 3,
-      "last_seat_alert": 0
-    },
-    "f06011f7-e5e6-4747-aeea-18b6768e3769": {
-      "seats": 57,
-      "last_seat_alert": 0
-    },
-    "0c283bdf-f616-4e49-a977-753566d8f950": {
-      "seats": 5,
-      "last_seat_alert": 0
-    },
-    "d2d59c19-6be5-470c-ad7a-1e69d76f362f": {
-      "seats": 135,
-      "last_seat_alert": 0
-    },
-    "3f9d9924-7729-49d6-af83-cf9dfb0dbb21": {
-      "seats": 42,
-      "last_seat_alert": 0
+    "7edcd0": {
+      "shows": {}
     }
   },
   "fail_count": 0,
-  "warned_broken": false,
-  "bootstrapped": true
+  "warned_broken": false
 }
