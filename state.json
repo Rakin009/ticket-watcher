@@ -279,5 +279,6 @@
     }
   },
   "fail_count": 0,
-  "warned_broken": false
+  "warned_broken": false,
+  "seeded": true
 }
