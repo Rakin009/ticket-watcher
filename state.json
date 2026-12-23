@@ -280,11 +280,11 @@
     "b74419": {
       "shows": {
         "6c3e9e9d-c7d1-4dbc-84bc-2df832f8cbd4": {
-          "seats": 82,
+          "seats": 80,
           "last_seat_alert": 0
         },
         "6f311a0f-1218-4584-813a-d158206d7611": {
-          "seats": 60,
+          "seats": 56,
           "last_seat_alert": 0
         },
         "728a27aa-45f4-4264-9e09-4951cd93ab7e": {
@@ -292,19 +292,19 @@
           "last_seat_alert": 0
         },
         "ad54cdff-1e06-4214-898b-fb1bce0661cf": {
-          "seats": 21,
+          "seats": 15,
           "last_seat_alert": 0
         },
         "8f698990-f36e-4494-8bec-af612a461b81": {
-          "seats": 70,
+          "seats": 32,
           "last_seat_alert": 0
         },
         "d90c37db-2d28-42be-9198-5f7d57052142": {
-          "seats": 11,
+          "seats": 9,
           "last_seat_alert": 0
         },
         "b13d7e2d-9131-4ac4-80b7-c8ee35382d18": {
-          "seats": 52,
+          "seats": 31,
           "last_seat_alert": 0
         },
         "447698cb-951c-4565-8f8e-fd927d8a3c91": {
@@ -312,7 +312,7 @@
           "last_seat_alert": 0
         },
         "5bcd7682-55d6-485a-8f0d-c6dcde0b5eb4": {
-          "seats": 55,
+          "seats": 36,
           "last_seat_alert": 0
         }
       }
